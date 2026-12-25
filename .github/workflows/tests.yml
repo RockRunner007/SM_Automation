@@ -1,0 +1,35 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the locked packages
+        run: |
+          python - > /tmp/requirements.txt <<'EOF'
+          import json
+          lock = json.load(open("Pipfile.lock"))
+          for name, pin in {**lock["develop"], **lock["default"]}.items():
+              marker = f" ; {pin['markers']}" if pin.get("markers") else ""
+              hashes = "".join(f" --hash={value}" for value in pin["hashes"])
+              print(name + pin["version"] + marker + hashes)
+          EOF
+          python -m pip install --only-binary :all: --require-hashes -r /tmp/requirements.txt
+      - name: Check the scripts for errors
+        run: python -m pylint --errors-only scripts/*.py
+      - name: Load every script
+        run: |
+          for script in scripts/*.py; do
+            python -c "import runpy, sys; runpy.run_path(sys.argv[1], run_name='smoke_test')" "$script"
+          done
